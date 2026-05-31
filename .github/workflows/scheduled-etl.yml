@@ -1,0 +1,34 @@
+# 🚀 Scheduled ETL Pipeline Example
+# Trigger: schedule (cron)
+
+name: Nightly ETL Pipeline
+
+on:
+  schedule:
+    - cron: '0 2 * * *'  # Runs daily at 2 AM UTC
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-2
+
+jobs:
+  run-etl:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/etl-role
+
+      - name: Run ETL Job
+        run: |
+          echo "Running nightly ETL pipeline 🌙"
+          # Add your ETL commands here
+          # e.g., trigger Databricks notebook, run Glue job

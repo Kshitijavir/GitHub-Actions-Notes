@@ -1,0 +1,118 @@
+# 🏢 Enterprise CDK Pipeline - Full Production Example
+# This is a REAL enterprise-grade CI/CD pipeline
+
+name: "CDK"
+
+on:
+  push:
+    branches: [dev, qa, main, support]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  aws-region: us-east-2
+  ea-version: v1.4.0
+  aws-session-name: my-company-cdk
+  aws-assume-role: my-company-IAMRoleForGithubOIDC
+  engine-stack-name: pipeline-my-company
+  s3-bucket-prefix: deploy/my-company
+
+jobs:
+  # ──────────────────────────────────────────────
+  # Reusable Workflow: Environment Detection
+  # ──────────────────────────────────────────────
+  ENV:
+    uses: ./.github/workflows/environment.yml
+
+  # ──────────────────────────────────────────────
+  # Reusable Workflow: Python Setup
+  # ──────────────────────────────────────────────
+  SetupPython:
+    uses: ./.github/workflows/setup-python.yml
+
+  # ──────────────────────────────────────────────
+  # Main CDK Deployment Job
+  # ──────────────────────────────────────────────
+  CDKDeployment:
+    runs-on: ubuntu-latest
+    needs: [ENV, SetupPython]
+    environment: ${{ needs.ENV.outputs.Env }}
+
+    steps:
+      # Step 1: Checkout Repository Code
+      - name: Checkout Current Repo
+        uses: actions/checkout@v5
+
+      # Step 2: Setup Node.js with npm Cache
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: "npm"
+          cache-dependency-path: ./package-lock.json
+
+      # Step 3: Install Node Dependencies
+      - name: Install dependencies
+        run: npm ci
+
+      # Step 4: Setup Python with pip Cache
+      - name: setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: 3.13
+          cache: "pip"
+
+      # Step 5: Additional Python Environment Cache
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.pythonLocation }}
+          key: ${{ env.pythonLocation }}-pip-${{ hashFiles('.github/requirements.txt') }}
+
+      # Step 6: AWS Authentication via OIDC (No permanent keys!)
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-region: ${{env.aws-region}}
+          role-to-assume: arn:aws:iam::${{secrets.AWS_ACCOUNT_ID}}:role/${{env.aws-assume-role}}
+          role-session-name: ${{env.aws-session-name}}
+
+      # Step 7: Upload Glue Scripts to S3 (Artifacts)
+      - name: S3 github glue sync
+        env:
+          ARTIFACT_BUCKET: ${{secrets.ARTIFACT_BUCKET}}
+          AWS_ACCOUNT_ID: ${{secrets.AWS_ACCOUNT_ID}}
+          AWS_REGION: ${{env.aws-region}}
+          DEPLOY_ROLE_ARN: ${{secrets.CLOUDFORMATION_ROLE_ARN}}
+          ENVIRONMENT: ${{ needs.ENV.outputs.Env }}
+        run: |
+          aws s3 sync ./glue/glue-scripts s3://my-company-config-$ENVIRONMENT/aws_glue/glue-scripts
+
+      # Step 8: Dynamically Discover & Upload Artifacts
+      - name: Upload Artifacts
+        env:
+          ARTIFACT_BUCKET: ${{secrets.ARTIFACT_BUCKET}}
+        run: |
+          # Enterprise dynamic artifact discovery
+          list=("rulesets" "alert")
+          find "${GITHUB_WORKSPACE}/cdk/data_quality_automation" -type d -print0 | while IFS= read -d '' subfolder; do
+            for item in "${list[@]}"; do
+              for json_file in "$subfolder"/"$item"/*.json; do
+                if [ -f "$json_file" ]; then
+                  echo "Processing JSON file: $json_file"
+                  aws s3 cp ${json_file} s3://${ARTIFACT_BUCKET}/deploy/cma/data_quality_automation/${item}/
+                fi
+              done
+            done
+          done
+
+      # Step 9: CDK Deploy
+      - name: CDK Deploy
+        env:
+          ARTIFACT_BUCKET: ${{secrets.ARTIFACT_BUCKET}}
+          AWS_ACCOUNT_ID: ${{secrets.AWS_ACCOUNT_ID}}
+          AWS_REGION: ${{env.aws-region}}
+          DEPLOY_ROLE_ARN: ${{secrets.CLOUDFORMATION_ROLE_ARN}}
+          ENVIRONMENT: ${{ needs.ENV.outputs.Env }}
+        run: |
+          npm run cdk deploy CdkStack_$ENVIRONMENT/* --verbose
