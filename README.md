@@ -43,6 +43,22 @@ graph TD
 
 ---
 
+## 🧠 Learning Path
+
+```mermaid
+graph LR
+    A[1️⃣ Fundamentals] --> B[2️⃣ Event Triggers]
+    B --> C[3️⃣ Actions Marketplace]
+    C --> D[4️⃣ Secrets & Env Vars]
+    D --> E[5️⃣ Artifacts & Caching]
+    E --> F[6️⃣ Enterprise CDK Pipeline]
+    
+    style A fill:#4CAF50,color:#fff
+    style F fill:#FF9800,color:#fff
+```
+
+---
+
 ## 🏗️ Repository Structure
 
 ```
